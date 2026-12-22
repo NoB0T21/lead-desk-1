@@ -65,7 +65,7 @@ test('migrating a database with duplicate submission_ids clears later duplicates
 
     migrate(db);
 
-    const rows = db.prepare('SELECT id, submission_id FROM leads ORDER BY id').all();
+    const rows = db.prepare('SELECT id, submission_id FROM leads ORDER BY id').all().map((r) => ({ ...r }));
     assert.equal(rows.length, 2);
     assert.deepEqual(rows, [
       { id: first, submission_id: 'dup-1' },
