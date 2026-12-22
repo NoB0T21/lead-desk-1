@@ -42,3 +42,40 @@ test('migrating an existing database backfills notes.content from notes.body', (
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('migrating a database with duplicate submission_ids clears later duplicates and enforces uniqueness', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'lead-desk-mig-dup-'));
+  try {
+    for (const file of [
+      '001_init.sql',
+      '002_notes.sql',
+      '003_notes_content.sql',
+      '004_notes_lead_index.sql',
+      '005_backfill_notes_content.sql',
+    ]) {
+      copyFileSync(join(REAL_MIGRATIONS, file), join(tmpDir, file));
+    }
+
+    const db = openDb(':memory:');
+    migrate(db, tmpDir);
+
+    const insert = db.prepare('INSERT INTO leads (name, email, message, submission_id) VALUES (?, ?, ?, ?)');
+    const first = Number(insert.run('First', 'first@mail.example', 'Hi', 'dup-1').lastInsertRowid);
+    const second = Number(insert.run('Second', 'second@mail.example', 'Hi', 'dup-1').lastInsertRowid);
+
+    migrate(db);
+
+    const rows = db.prepare('SELECT id, submission_id FROM leads ORDER BY id').all();
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows, [
+      { id: first, submission_id: 'dup-1' },
+      { id: second, submission_id: null },
+    ]);
+
+    assert.throws(() => {
+      insert.run('Third', 'third@mail.example', 'Hi', 'dup-1');
+    });
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
